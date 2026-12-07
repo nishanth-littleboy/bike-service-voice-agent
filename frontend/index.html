@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ABC Bike Service Centre — AI Voice Agent Dashboard</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 16px; margin-bottom: 24px; }
+    .badge { background: #10b981; color: #052e16; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: 1fr 2fr; gap: 24px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 20px; border: 1px solid #334155; }
+    h2 { margin-top: 0; font-size: 18px; color: #38bdf8; }
+    .slot { display: flex; justify-content: space-between; padding: 10px 12px; background: #0f172a; border-radius: 8px; margin-bottom: 8px; }
+    .slot-open { color: #34d399; font-weight: 600; }
+    .slot-low { color: #fbbf24; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 600; }
+    .status-confirmed { background: #065f46; color: #6ee7b7; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+    .status-cancelled { background: #7f1d1d; color: #fca5a5; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+    .action-group { display: flex; gap: 6px; align-items: center; }
+    .btn-cancel { background: #d97706; color: white; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+    .btn-cancel:hover { background: #b45309; }
+    .btn-delete { background: #ef4444; color: white; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+    .btn-delete:hover { background: #dc2626; }
+    input[type="date"] { background: #0f172a; color: white; border: 1px solid #334155; padding: 6px 10px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 style="margin:0;">ABC Bike Service Centre</h1>
+      <p style="margin:4px 0 0; color:#94a3b8;">Live AI Voice Receptionist & Workshop Schedule (Mon–Sat · 9 AM–6 PM)</p>
+    </div>
+    <span class="badge">● AI Agent Live · Auto-Refreshing</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0;">Hourly Slot Capacity</h2>
+        <input type="date" id="slotDate" value="2026-12-05" onchange="loadData()" />
+      </div>
+      <div id="slotsList">Loading slots...</div>
+    </div>
+
+    <div class="card">
+      <h2>Live Service Bookings</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Booking ID</th>
+            <th>Customer</th>
+            <th>Bike & Plate</th>
+            <th>Service</th>
+            <th>Date & Time</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="bookingsTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8000/api/voice";
+
+    async function loadData() {
+      const dateVal = document.getElementById("slotDate").value;
+      const slotRes = await fetch(`${API}/slots/${dateVal}`);
+      const slotData = await slotRes.json();
+      const slotsDiv = document.getElementById("slotsList");
+
+      if (slotData.is_closed) {
+        slotsDiv.innerHTML = `<p style="color:#f87171;">${slotData.message}</p>`;
+      } else {
+        slotsDiv.innerHTML = slotData.available_slots.map(s => `
+          <div class="slot">
+            <span>${s.start_time} – ${s.end_time}</span>
+            <span class="${s.remaining_capacity === 2 ? 'slot-open' : 'slot-low'}">
+              ${s.remaining_capacity} / 2 spots open
+            </span>
+          </div>
+        `).join("");
+      }
+
+      const apptRes = await fetch(`${API}/appointments`);
+      const appts = await apptRes.json();
+      document.getElementById("bookingsTable").innerHTML = appts.map(a => `
+        <tr>
+          <td><strong>${a.booking_id}</strong></td>
+          <td>${a.customer}<br><small style="color:#94a3b8;">${a.phone}</small></td>
+          <td>${a.bike}</td>
+          <td>${a.service}</td>
+          <td>${a.date} · <strong>${a.time}</strong></td>
+          <td><span class="status-${a.status}">${a.status.toUpperCase()}</span></td>
+          <td>
+            <div class="action-group">
+              ${a.status === 'confirmed' ? `<button class="btn-cancel" onclick="cancelBooking('${a.booking_id}')">Cancel</button>` : ''}
+              <button class="btn-delete" onclick="deleteBooking('${a.booking_id}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function cancelBooking(id) {
+      await fetch(`${API}/appointments/${id}/status?status=cancelled`, { method: "PATCH" });
+      loadData();
+    }
+
+    async function deleteBooking(id) {
+      if (!confirm(`Permanently delete booking ${id}?`)) return;
+      const res = await fetch(`${API}/appointments/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        alert("Failed to delete booking. Make sure the DELETE endpoint is added in voice.py.");
+        return;
+      }
+      loadData();
+    }
+
+    loadData();
+    setInterval(loadData, 4000); // Auto-refresh every 4 seconds during live calls
+  </script>
+</body>
+</html>
